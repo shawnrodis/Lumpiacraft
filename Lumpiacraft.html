@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lumpiacraft — Lumpia Recipe Scaler</title>
-    <meta name="version" content="1.1.0">
+    <meta name="version" content="1.2.0">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'%3E%3Crect width='200' height='50' fill='%230038A8'/%3E%3Crect y='50' width='200' height='50' fill='%23CE1126'/%3E%3Cpolygon points='0,0 0,100 100,50' fill='%23FFFFFF'/%3E%3Cg fill='%23FCD116'%3E%3Ccircle cx='34' cy='50' r='7'/%3E%3Cpolygon points='0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62' transform='translate(12,14)'/%3E%3Cpolygon points='0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62' transform='translate(12,86)'/%3E%3Cpolygon points='0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62' transform='translate(86,50)'/%3E%3C/g%3E%3C/svg%3E">
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -115,6 +115,14 @@
                         <polygon points="0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62" transform="translate(86,50)"/>
                     </g>
                 </svg>
+                <button id="checkUpdateBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition backdrop-blur-sm">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    <span id="checkUpdateBtnText">Check for updates</span>
+                </button>
+                <button id="reinstallBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition backdrop-blur-sm">
+                    <i data-lucide="wrench" class="w-4 h-4"></i>
+                    <span id="reinstallBtnText">Reinstall / patch</span>
+                </button>
                 <button id="screenshotBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition backdrop-blur-sm">
                     <i data-lucide="camera" class="w-4 h-4"></i>
                     <span id="screenshotBtnText">Screenshot</span>
@@ -132,6 +140,13 @@
     </header>
 
     <main class="flex-grow max-w-5xl w-full mx-auto px-4 py-6 sm:px-6 space-y-6">
+
+        <!-- Update banner (shown when a newer release exists) -->
+        <div id="updateBanner" class="hidden bg-amber-50 border border-amber-200/70 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+            <p class="text-sm font-semibold text-amber-900" id="updateBannerText"></p>
+            <a id="updateBannerLink" href="#" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition">Download</a>
+            <button id="updateBannerDismiss" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/60 hover:bg-white border border-amber-200 transition">Dismiss</button>
+        </div>
 
         <!-- Input & Control Card -->
         <section class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200/80 space-y-6">
@@ -271,13 +286,13 @@
 
     <!-- Footer -->
     <footer class="mt-auto bg-slate-100 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        <p>Lumpiacraft <span id="appVersion">v1.1.0</span> • 🇵🇭 A Filipino classic • Digitized from original handwritten recipe</p>
+        <p>Lumpiacraft <span id="appVersion">v1.2.0</span> • 🇵🇭 A Filipino classic • Digitized from original handwritten recipe</p>
     </footer>
 
     <!-- JavaScript Logic -->
     <script>
         // App version (shown in the footer)
-        const APP_VERSION = "1.1.0";
+        const APP_VERSION = "1.2.0";
 
         // Recipe Base Definitions (Base = 1.3 lbs Ground Beef)
         const BASE_BEEF_LBS = 1.3;
@@ -694,6 +709,84 @@
                 screenshotBtn.disabled = false;
             }, 1600);
         });
+
+        // Updates: check GitHub Releases every time the app opens. A
+        // newer release shows a banner with a Download link. The
+        // Reinstall / patch button downloads the latest release file
+        // even when it is the same version (replace your saved copy);
+        // it refuses an older release.
+        const UPDATE_REPO = 'shawnrodis/Lumpiacraft';
+        function parseVersion(v) {
+            return v.replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+        }
+        function isNewerVersion(candidate, current) {
+            const a = parseVersion(candidate), b = parseVersion(current);
+            for (let i = 0; i < Math.max(a.length, b.length); i++) {
+                if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+            }
+            return false;
+        }
+        async function fetchLatestRelease() {
+            const resp = await fetch(
+                `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
+                { headers: { 'Accept': 'application/vnd.github+json' } });
+            if (!resp.ok) throw new Error('GitHub API ' + resp.status);
+            const data = await resp.json();
+            const asset = (data.assets || []).find(a => a.name.endsWith('.html'));
+            return {
+                version: (data.tag_name || '').replace(/^v/, ''),
+                downloadUrl: asset ? asset.browser_download_url : data.html_url
+            };
+        }
+        const updateBanner = document.getElementById('updateBanner');
+        document.getElementById('updateBannerDismiss')
+            .addEventListener('click', () => updateBanner.classList.add('hidden'));
+        async function checkForUpdates(manual) {
+            const btnText = document.getElementById('checkUpdateBtnText');
+            if (manual) btnText.textContent = 'Checking…';
+            try {
+                const latest = await fetchLatestRelease();
+                if (isNewerVersion(latest.version, APP_VERSION)) {
+                    document.getElementById('updateBannerText').textContent =
+                        `Version ${latest.version} is available (you have ${APP_VERSION}).`;
+                    document.getElementById('updateBannerLink').href = latest.downloadUrl;
+                    updateBanner.classList.remove('hidden');
+                    if (manual) btnText.textContent = 'Update available';
+                } else if (manual) {
+                    btnText.textContent = "You're up to date";
+                }
+            } catch (e) {
+                if (manual) btnText.textContent = 'Check failed';
+            }
+            if (manual) {
+                setTimeout(() => { btnText.textContent = 'Check for updates'; }, 2500);
+            }
+        }
+        document.getElementById('checkUpdateBtn')
+            .addEventListener('click', () => checkForUpdates(true));
+        document.getElementById('reinstallBtn')
+            .addEventListener('click', async () => {
+                const btnText = document.getElementById('reinstallBtnText');
+                btnText.textContent = 'Checking…';
+                try {
+                    const latest = await fetchLatestRelease();
+                    if (isNewerVersion(APP_VERSION, latest.version)) {
+                        btnText.textContent = 'Latest is older — skipped';
+                    } else {
+                        btnText.textContent = 'Downloading…';
+                        const a = document.createElement('a');
+                        a.href = latest.downloadUrl;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        btnText.textContent = 'Downloaded';
+                    }
+                } catch (e) {
+                    btnText.textContent = 'Failed';
+                }
+                setTimeout(() => { btnText.textContent = 'Reinstall / patch'; }, 2500);
+            });
+        checkForUpdates(false);
 
         // Footer version
         document.getElementById('appVersion').textContent = 'v' + APP_VERSION;

@@ -11,9 +11,12 @@ Lumpia Recipe Scaler — scale a Filipino lumpia recipe by ground beef weight, w
 - Prep checklist with progress tracking
 - Dark mode (light is the default; your choice is remembered on the device)
 - Screenshot button in the header — saves a picture of the whole page in light and dark mode
+- Checks for updates every time it opens, with Check for updates and Reinstall / patch buttons in the header
 - Philippine flag in the header and as the app icon 🇵🇭
 
 ## Version
+
+v1.2.0 — update check on opening, Check for updates + Reinstall / patch buttons.
 
 v1.1.0 — Screenshot button in the header (light + dark captures).
 
