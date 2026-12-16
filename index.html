@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lumpiacraft — Lumpia Recipe Scaler</title>
-    <meta name="version" content="1.0.0">
+    <meta name="version" content="1.1.0">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'%3E%3Crect width='200' height='50' fill='%230038A8'/%3E%3Crect y='50' width='200' height='50' fill='%23CE1126'/%3E%3Cpolygon points='0,0 0,100 100,50' fill='%23FFFFFF'/%3E%3Cg fill='%23FCD116'%3E%3Ccircle cx='34' cy='50' r='7'/%3E%3Cpolygon points='0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62' transform='translate(12,14)'/%3E%3Cpolygon points='0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62' transform='translate(12,86)'/%3E%3Cpolygon points='0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62' transform='translate(86,50)'/%3E%3C/g%3E%3C/svg%3E">
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -14,6 +14,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- html2canvas — powers the Screenshot button -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
@@ -113,6 +115,10 @@
                         <polygon points="0,-5 1.18,-1.62 4.76,-1.55 1.9,0.62 2.94,4.05 0,2 -2.94,4.05 -1.9,0.62 -4.76,-1.55 -1.18,-1.62" transform="translate(86,50)"/>
                     </g>
                 </svg>
+                <button id="screenshotBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition backdrop-blur-sm">
+                    <i data-lucide="camera" class="w-4 h-4"></i>
+                    <span id="screenshotBtnText">Screenshot</span>
+                </button>
                 <button id="themeToggle" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition backdrop-blur-sm">
                     <span id="themeToggleIcon"><i data-lucide="moon" class="w-4 h-4"></i></span>
                     <span id="themeToggleText">Dark</span>
@@ -265,13 +271,13 @@
 
     <!-- Footer -->
     <footer class="mt-auto bg-slate-100 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        <p>Lumpiacraft <span id="appVersion">v1.0.0</span> • 🇵🇭 A Filipino classic • Digitized from original handwritten recipe</p>
+        <p>Lumpiacraft <span id="appVersion">v1.1.0</span> • 🇵🇭 A Filipino classic • Digitized from original handwritten recipe</p>
     </footer>
 
     <!-- JavaScript Logic -->
     <script>
         // App version (shown in the footer)
-        const APP_VERSION = "1.0.0";
+        const APP_VERSION = "1.1.0";
 
         // Recipe Base Definitions (Base = 1.3 lbs Ground Beef)
         const BASE_BEEF_LBS = 1.3;
@@ -635,6 +641,59 @@
             applyTheme(!document.documentElement.classList.contains('dark'));
         });
         applyTheme(document.documentElement.classList.contains('dark'));
+
+        // Screenshot: save a picture of the whole page in light and dark
+        // mode (lumpiacraft-light.jpg / lumpiacraft-dark.jpg, overwritten
+        // each time), then restore the theme that was showing.
+        const screenshotBtn = document.getElementById('screenshotBtn');
+        const screenshotBtnText = document.getElementById('screenshotBtnText');
+        function capturePageJPG(dark) {
+            return new Promise((resolve, reject) => {
+                if (typeof html2canvas !== 'function') { reject(new Error('html2canvas unavailable')); return; }
+                document.documentElement.classList.toggle('dark', dark);
+                // Let the theme repaint before capturing.
+                setTimeout(() => {
+                    html2canvas(document.body, {
+                        backgroundColor: dark ? '#0f172a' : '#f8fafc',
+                        scale: Math.min(window.devicePixelRatio || 2, 3),
+                        windowWidth: document.documentElement.scrollWidth,
+                        windowHeight: document.documentElement.scrollHeight
+                    }).then(canvas => {
+                        canvas.toBlob(blob => {
+                            if (blob) resolve(blob);
+                            else reject(new Error('toBlob failed'));
+                        }, 'image/jpeg', 0.92);
+                    }).catch(reject);
+                }, 350);
+            });
+        }
+        screenshotBtn.addEventListener('click', async () => {
+            const wasDark = document.documentElement.classList.contains('dark');
+            screenshotBtn.disabled = true;
+            screenshotBtnText.textContent = 'Capturing…';
+            try {
+                for (const dark of [false, true]) {
+                    const blob = await capturePageJPG(dark);
+                    const a = document.createElement('a');
+                    a.download = dark ? 'lumpiacraft-dark.jpg' : 'lumpiacraft-light.jpg';
+                    a.href = URL.createObjectURL(blob);
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+                    // Small gap so the browser accepts both downloads.
+                    await new Promise(r => setTimeout(r, 400));
+                }
+                screenshotBtnText.textContent = 'Saved!';
+            } catch (e) {
+                screenshotBtnText.textContent = 'Failed';
+            }
+            applyTheme(wasDark);
+            setTimeout(() => {
+                screenshotBtnText.textContent = 'Screenshot';
+                screenshotBtn.disabled = false;
+            }, 1600);
+        });
 
         // Footer version
         document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
