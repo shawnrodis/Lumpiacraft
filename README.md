@@ -22,6 +22,15 @@ v1.1.0 — Screenshot button in the header (light + dark captures).
 
 v1.0.0 — first release.
 
+## Donations
+
+Lumpiacraft is free and open source, and it will stay that way.
+If it helped you and you'd like to say thanks, donations are
+completely optional — any amount is good, and no amount is expected.
+
+- **Venmo:** [@Shawn-Rodis](https://venmo.com/u/Shawn-Rodis)
+- **Cash App:** [$ShawnRodis](https://cash.app/$ShawnRodis)
+
 ## License
 
 GPL-3.0 — see [LICENSE](LICENSE).
