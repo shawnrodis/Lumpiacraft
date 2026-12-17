@@ -6,6 +6,10 @@ I made this to scale our family recipe to the ground beef I have, without redoin
 
 Live: https://shawnrodis.github.io/Lumpiacraft/
 
+![Light mode](docs/screenshots/light.jpg)
+
+![Dark mode](docs/screenshots/dark.jpg)
+
 ## Features
 
 - Scale every ingredient from the meat weight you have (lbs, kg, or grams), with presets and a slider
