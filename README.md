@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" alt="Lumpiacraft icon" width="96"></p>
+
 # Lumpiacraft
 
 Lumpia Recipe Scaler. Scale a Filipino lumpia recipe by ground beef weight, with fractions, unit conversion, and a prep checklist. Single-file web app.
@@ -18,11 +20,13 @@ Live: https://shawnrodis.github.io/Lumpiacraft/
 - Dark mode (light by default; your choice is remembered)
 - Screenshot button in the header, captures the whole page in light and dark mode
 - Checks for updates on opening, with Check for updates and Reinstall / patch buttons in the header
-- Philippine flag in the header and as the app icon 🇵🇭
+- Philippine flag in the header 🇵🇭
 
 ## Version
 
 v1.2.0: update check on opening, Check for updates + Reinstall / patch buttons.
+
+v1.2.0 patch (2026-12-21): new app icon (favicon and README); no other changes.
 
 v1.1.0: Screenshot button in the header (light + dark captures).
 
