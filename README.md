@@ -28,6 +28,11 @@ v1.2.0: update check on opening, Check for updates + Reinstall / patch buttons.
 
 v1.2.0 patch (2026-12-21): new app icon (favicon, apple-touch-icon, and README); no other changes.
 
+v1.2.0 patch (2026-12-21): icon corners fixed — the favicon and
+README icon have transparent rounded corners instead of flat grey
+squares; the apple-touch-icon stays full-bleed for iOS. Live page
+and release file updated in place, still v1.2.0.
+
 v1.1.0: Screenshot button in the header (light + dark captures).
 
 v1.0.0: first release.
