@@ -26,7 +26,7 @@ Live: https://shawnrodis.github.io/Lumpiacraft/
 
 v1.2.0: update check on opening, Check for updates + Reinstall / patch buttons.
 
-v1.2.0 patch (2026-12-21): new app icon (favicon and README); no other changes.
+v1.2.0 patch (2026-12-21): new app icon (favicon, apple-touch-icon, and README); no other changes.
 
 v1.1.0: Screenshot button in the header (light + dark captures).
 
