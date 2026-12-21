@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.png" alt="Lumpiacraft icon" width="96"></p>
+<p align="center"><img src="docs/icon-readme.png" alt="Lumpiacraft icon" width="96"></p>
 
 # Lumpiacraft
 
