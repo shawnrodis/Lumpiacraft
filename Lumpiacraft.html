@@ -360,9 +360,53 @@
             const r = e ? e.reason : null;
             diagLog('error', 'unhandled rejection: ' + ((r && r.message) || r || 'unknown'));
         });
+        // Coarse platform/browser + GPU for the startup line —
+        // never the full user-agent string. The WebGL context is
+        // throwaway and released straight away.
+        function diagPlatform() {
+            try {
+                const ua = String(navigator.userAgent || '');
+                const os = /Android/i.test(ua) ? 'Android'
+                    : /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+                    : /Windows/i.test(ua) ? 'Windows'
+                    : /Mac OS X|Macintosh/i.test(ua) ? 'macOS'
+                    : /Linux/i.test(ua) ? 'Linux' : 'unknown';
+                const browser = navigator.brave ? 'Brave'
+                    : /Edg\//.test(ua) ? 'Edge'
+                    : /Firefox\//.test(ua) ? 'Firefox'
+                    : /Chrome\//.test(ua) ? 'Chrome'
+                    : /Safari\//.test(ua) ? 'Safari' : 'unknown';
+                return os + '/' + browser;
+            } catch (e) { return 'unknown'; }
+        }
+        function diagGpu() {
+            try {
+                const canvas = document.createElement('canvas');
+                const gl = canvas.getContext && canvas.getContext('webgl');
+                if (!gl) return 'unavailable';
+                const ext = gl.getExtension &&
+                    gl.getExtension('WEBGL_debug_renderer_info');
+                const renderer = ext
+                    ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
+                    : gl.getParameter(gl.RENDERER);
+                const lose = gl.getExtension &&
+                    gl.getExtension('WEBGL_lose_context');
+                if (lose) lose.loseContext();
+                return diagSanitize(String(renderer || 'unknown')).slice(0, 120);
+            } catch (e) { return 'unknown'; }
+        }
         diagLog('info', 'startup: Lumpiacraft v' + APP_VERSION +
+            ', platform=' + diagPlatform() +
+            ', nav=' + (((performance.getEntriesByType &&
+                performance.getEntriesByType('navigation')[0]) || {}).type ||
+                'unknown') +
             ', display ' + window.screen.width + 'x' + window.screen.height +
             ' @' + (window.devicePixelRatio || 1) + 'x' +
+            ', viewport ' + window.innerWidth + 'x' + window.innerHeight +
+            ', colorScheme=' + (window.matchMedia &&
+                window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark' : 'light') +
+            ', gpu=' + diagGpu() +
             ', network=' + (navigator.onLine ? 'online' : 'offline') +
             ', language=' + (navigator.language || 'unknown'));
         document.getElementById('sendLogBtn').addEventListener('click', () => {
@@ -777,7 +821,7 @@
                 }
                 screenshotBtnText.textContent = 'Saved!';
             } catch (e) {
-                diagLog('error', 'screenshot failed: ' + ((e && e.message) || e));
+                diagLog('error', 'screenshot failed [' + ((e && e.name) || 'Error') + ']: ' + ((e && e.message) || e));
                 screenshotBtnText.textContent = 'Failed';
             }
             applyTheme(wasDark);
@@ -834,7 +878,7 @@
                     btnText.textContent = "You're up to date";
                 }
             } catch (e) {
-                diagLog('error', 'update check failed: ' + ((e && e.message) || e));
+                diagLog('error', 'update check failed [' + ((e && e.name) || 'Error') + ']: ' + ((e && e.message) || e));
                 if (manual) btnText.textContent = 'Check failed';
             }
             if (manual) {
