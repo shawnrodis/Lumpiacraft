@@ -288,12 +288,87 @@
     <!-- Footer -->
     <footer class="mt-auto bg-slate-100 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
         <p>Lumpiacraft <span id="appVersion">v1.2.0</span> • 🇵🇭 A Filipino classic • Digitized from original handwritten recipe</p>
+        <p class="mt-2"><button id="sendLogBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-600 hover:text-amber-700 hover:border-amber-300 transition">Send log</button></p>
+        <p class="mt-1 text-[11px]">Opens a prefilled GitHub issue (public) with this session's log for you to review and submit — nothing is sent until you do.</p>
     </footer>
 
     <!-- JavaScript Logic -->
     <script>
         // App version (shown in the footer)
         const APP_VERSION = "1.2.0";
+
+        // Session log for bug reports (Send log in the footer).
+        // Kept in memory only — nothing stored, nothing sent until
+        // the user submits the prefilled GitHub issue themselves.
+        // Records startup, update checks, screenshot/reinstall
+        // outcomes and uncaught errors; messages are sanitised
+        // (URLs, paths, emails and secret-looking values dropped)
+        // and the buffer is capped, oldest lines first out.
+        const diagBuffer = [];
+        function diagSanitize(msg) {
+            let out = String(msg == null ? '' : msg);
+            out = out.replace(/https?:\/\/[^\s'")]+/g, '[url]');
+            out = out.replace(/(?<![\w.])\/(?:storage|data|sdcard|mnt|home|Users)\/[^\s'")]*/g, '[path]');
+            out = out.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]');
+            out = out.replace(/\b(token|api[-_ ]?key|password|secret|authorization|auth)\b\s*[:=]\s*\S+/gi, '$1=[redacted]');
+            out = out.replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]');
+            out = out.replace(/\s+/g, ' ').trim();
+            if (out.length > 500) out = out.slice(0, 500) + '…';
+            return out;
+        }
+        function diagLog(level, msg) {
+            try {
+                const clean = diagSanitize(msg);
+                if (!clean) return;
+                diagBuffer.push(new Date().toISOString() + ' [' + level + '] ' + clean);
+                while (diagBuffer.length > 200) diagBuffer.shift();
+            } catch (e) { /* logging must never break the page */ }
+        }
+        // Prefilled GitHub "new issue" URL. No token and nothing is
+        // submitted by the page: the browser opens the issue form
+        // and the user reviews/edits/submits it (issues are public,
+        // so that form is the review step). Oldest lines drop until
+        // the encoded URL fits a conservative cap.
+        function diagSendUrl() {
+            let lines = diagBuffer.map(diagSanitize).filter(Boolean);
+            if (!lines.length) lines = ['(log is empty)'];
+            const build = ls => {
+                const log = ls.join('\n').replace(/```/g, '` ` `');
+                const body = 'Describe the problem here:\n\n\n---\n' +
+                    'Lumpiacraft v' + APP_VERSION + ' session log ' +
+                    '(sanitised, most recent part — please review ' +
+                    'before submitting):\n\n```text\n' + log + '\n```\n';
+                return 'https://github.com/shawnrodis/Lumpiacraft/issues/new?title=' +
+                    encodeURIComponent('Bug report: Lumpiacraft v' + APP_VERSION) +
+                    '&body=' + encodeURIComponent(body);
+            };
+            let url = build(lines);
+            while (url.length > 7000 && lines.length > 1) {
+                lines = lines.slice(Math.max(1, Math.floor(lines.length / 10)));
+                url = build(lines);
+            }
+            return url;
+        }
+        window.addEventListener('error', e => {
+            // Line/column only: the raw filename (a local path when
+            // the file is opened from disk) never goes in the log.
+            const where = e && e.lineno ? ' at line ' + e.lineno +
+                (e.colno ? ':' + e.colno : '') : '';
+            diagLog('error', ((e && e.message) || 'uncaught error') + where);
+        });
+        window.addEventListener('unhandledrejection', e => {
+            const r = e ? e.reason : null;
+            diagLog('error', 'unhandled rejection: ' + ((r && r.message) || r || 'unknown'));
+        });
+        diagLog('info', 'startup: Lumpiacraft v' + APP_VERSION +
+            ', display ' + window.screen.width + 'x' + window.screen.height +
+            ' @' + (window.devicePixelRatio || 1) + 'x' +
+            ', network=' + (navigator.onLine ? 'online' : 'offline') +
+            ', language=' + (navigator.language || 'unknown'));
+        document.getElementById('sendLogBtn').addEventListener('click', () => {
+            diagLog('info', 'send log: opening GitHub issue form');
+            window.open(diagSendUrl(), '_blank', 'noopener');
+        });
 
         // Recipe Base Definitions (Base = 1.3 lbs Ground Beef)
         const BASE_BEEF_LBS = 1.3;
@@ -702,6 +777,7 @@
                 }
                 screenshotBtnText.textContent = 'Saved!';
             } catch (e) {
+                diagLog('error', 'screenshot failed: ' + ((e && e.message) || e));
                 screenshotBtnText.textContent = 'Failed';
             }
             applyTheme(wasDark);
@@ -747,6 +823,7 @@
             if (manual) btnText.textContent = 'Checking…';
             try {
                 const latest = await fetchLatestRelease();
+                diagLog('info', 'update check: latest v' + latest.version);
                 if (isNewerVersion(latest.version, APP_VERSION)) {
                     document.getElementById('updateBannerText').textContent =
                         `Version ${latest.version} is available (you have ${APP_VERSION}).`;
@@ -757,6 +834,7 @@
                     btnText.textContent = "You're up to date";
                 }
             } catch (e) {
+                diagLog('error', 'update check failed: ' + ((e && e.message) || e));
                 if (manual) btnText.textContent = 'Check failed';
             }
             if (manual) {
