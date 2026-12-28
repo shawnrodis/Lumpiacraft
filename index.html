@@ -288,8 +288,8 @@
     <!-- Footer -->
     <footer class="mt-auto bg-slate-100 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
         <p>Lumpiacraft <span id="appVersion">v1.2.0</span> • 🇵🇭 A Filipino classic • Digitized from original handwritten recipe</p>
-        <p class="mt-2"><button id="sendLogBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-600 hover:text-amber-700 hover:border-amber-300 transition">Send log</button></p>
-        <p class="mt-1 text-[11px]">Opens a prefilled GitHub issue (public) with this session's log for you to review and submit — nothing is sent until you do.</p>
+        <p class="mt-2"><button id="copyLogBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-600 hover:text-amber-700 hover:border-amber-300 transition">Copy log</button> <button id="sendLogBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-600 hover:text-amber-700 hover:border-amber-300 transition">Send log</button></p>
+        <p class="mt-1 text-[11px]">Copy log copies the diagnostics log. Send log opens a prefilled GitHub issue (public) with the log for you to review and submit — nothing is sent until you do.</p>
     </footer>
 
     <!-- JavaScript Logic -->
@@ -297,14 +297,29 @@
         // App version (shown in the footer)
         const APP_VERSION = "1.2.0";
 
-        // Session log for bug reports (Send log in the footer).
-        // Kept in memory only — nothing stored, nothing sent until
-        // the user submits the prefilled GitHub issue themselves.
+        // Diagnostics log for bug reports (Copy log / Send log
+        // in the footer). A localStorage ring: the newest 200
+        // lines survive reloads so a crash on the last visit is
+        // still in the log; nothing is sent until the user
+        // submits the prefilled GitHub issue themselves.
         // Records startup, update checks, screenshot/reinstall
         // outcomes and uncaught errors; messages are sanitised
         // (URLs, paths, emails and secret-looking values dropped)
-        // and the buffer is capped, oldest lines first out.
-        const diagBuffer = [];
+        // and the ring is capped, oldest lines first out.
+        const DIAG_KEY = 'lumpiacraft_diag_log';
+        const diagBuffer = (() => {
+            try {
+                const saved = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
+                return Array.isArray(saved)
+                    ? saved.filter(x => typeof x === 'string').slice(-200)
+                    : [];
+            } catch (e) { return []; }
+        })();
+        function diagPersist() {
+            try {
+                localStorage.setItem(DIAG_KEY, JSON.stringify(diagBuffer));
+            } catch (e) { /* storage full/blocked: log stays in memory */ }
+        }
         function diagSanitize(msg) {
             let out = String(msg == null ? '' : msg);
             out = out.replace(/https?:\/\/[^\s'")]+/g, '[url]');
@@ -320,8 +335,13 @@
             try {
                 const clean = diagSanitize(msg);
                 if (!clean) return;
-                diagBuffer.push(new Date().toISOString() + ' [' + level + '] ' + clean);
+                const line = new Date().toISOString() + ' [' + level + '] ' + clean;
+                // Throttle exact repeats of the previous line.
+                const prev = diagBuffer[diagBuffer.length - 1];
+                if (prev && prev.slice(25) === line.slice(25)) return;
+                diagBuffer.push(line);
                 while (diagBuffer.length > 200) diagBuffer.shift();
+                diagPersist();
             } catch (e) { /* logging must never break the page */ }
         }
         // Prefilled GitHub "new issue" URL. No token and nothing is
@@ -335,7 +355,7 @@
             const build = ls => {
                 const log = ls.join('\n').replace(/```/g, '` ` `');
                 const body = 'Describe the problem here:\n\n\n---\n' +
-                    'Lumpiacraft v' + APP_VERSION + ' session log ' +
+                    'Lumpiacraft v' + APP_VERSION + ' diagnostics log ' +
                     '(sanitised, most recent part — please review ' +
                     'before submitting):\n\n```text\n' + log + '\n```\n';
                 return 'https://github.com/shawnrodis/Lumpiacraft/issues/new?title=' +
@@ -412,6 +432,19 @@
         document.getElementById('sendLogBtn').addEventListener('click', () => {
             diagLog('info', 'send log: opening GitHub issue form');
             window.open(diagSendUrl(), '_blank', 'noopener');
+        });
+        document.getElementById('copyLogBtn').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const text = 'Lumpiacraft v' + APP_VERSION + ' diagnostics log (copied ' +
+                new Date().toISOString() + ')\n' + diagBuffer.join('\n');
+            try {
+                await navigator.clipboard.writeText(text);
+                btn.textContent = 'Copied';
+            } catch (err) {
+                diagLog('error', 'copy log failed [' + ((err && err.name) || 'Error') + ']');
+                btn.textContent = 'Copy failed';
+            }
+            setTimeout(() => { btn.textContent = 'Copy log'; }, 2000);
         });
 
         // Recipe Base Definitions (Base = 1.3 lbs Ground Beef)
@@ -851,23 +884,48 @@
             const resp = await fetch(
                 `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
                 { headers: { 'Accept': 'application/vnd.github+json' } });
+            if (resp.status === 429 ||
+                (resp.status === 403 &&
+                 resp.headers.get('x-ratelimit-remaining') === '0')) {
+                throw new Error('GitHub rate limit (HTTP ' + resp.status + ')');
+            }
             if (!resp.ok) throw new Error('GitHub API ' + resp.status);
             const data = await resp.json();
-            const asset = (data.assets || []).find(a => a.name.endsWith('.html'));
+            if (data.draft || data.prerelease) {
+                throw new Error('latest release is a draft/prerelease, skipped');
+            }
+            const version = (data.tag_name || '').replace(/^v/, '');
+            const asset = (data.assets || []).find(
+                a => a.name === 'Lumpiacraft-v' + version + '.html');
+            if (!asset) {
+                diagLog('error', 'update check: asset Lumpiacraft-v' +
+                    version + '.html missing on v' + version);
+            }
             return {
-                version: (data.tag_name || '').replace(/^v/, ''),
+                version: version,
                 downloadUrl: asset ? asset.browser_download_url : data.html_url
             };
         }
         const updateBanner = document.getElementById('updateBanner');
         document.getElementById('updateBannerDismiss')
             .addEventListener('click', () => updateBanner.classList.add('hidden'));
+        let updateCheckRunning = false;
         async function checkForUpdates(manual) {
             const btnText = document.getElementById('checkUpdateBtnText');
+            if (updateCheckRunning) {
+                diagLog('info', 'update check skipped (' +
+                    (manual ? 'manual' : 'opening') + '): already running (deduped)');
+                return;
+            }
+            updateCheckRunning = true;
+            diagLog('info', 'update check started: trigger=' +
+                (manual ? 'manual' : 'opening') + ', running v' + APP_VERSION);
             if (manual) btnText.textContent = 'Checking…';
             try {
                 const latest = await fetchLatestRelease();
-                diagLog('info', 'update check: latest v' + latest.version);
+                diagLog('info', 'update check result: latest v' + latest.version +
+                    (isNewerVersion(latest.version, APP_VERSION)
+                        ? ', update available' : ', up to date'));
                 if (isNewerVersion(latest.version, APP_VERSION)) {
                     document.getElementById('updateBannerText').textContent =
                         `Version ${latest.version} is available (you have ${APP_VERSION}).`;
@@ -881,6 +939,7 @@
                 diagLog('error', 'update check failed [' + ((e && e.name) || 'Error') + ']: ' + ((e && e.message) || e));
                 if (manual) btnText.textContent = 'Check failed';
             }
+            updateCheckRunning = false;
             if (manual) {
                 setTimeout(() => { btnText.textContent = 'Check for updates'; }, 2500);
             }
@@ -892,8 +951,11 @@
                 const btnText = document.getElementById('reinstallBtnText');
                 btnText.textContent = 'Checking…';
                 try {
+                    diagLog('info', 'reinstall started: trigger=manual');
                     const latest = await fetchLatestRelease();
                     if (isNewerVersion(APP_VERSION, latest.version)) {
+                        diagLog('info', 'reinstall skipped: latest v' +
+                            latest.version + ' is older than v' + APP_VERSION);
                         btnText.textContent = 'Latest is older — skipped';
                     } else {
                         btnText.textContent = 'Downloading…';
