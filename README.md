@@ -26,6 +26,15 @@ Live: https://shawnrodis.github.io/Lumpiacraft/
 
 v1.2.0: update check on opening, Check for updates + Reinstall / patch buttons.
 
+v1.2.0 patch (2026-12-28): diagnostics log is now a
+localStorage ring (newest 200 lines survive reloads) with a
+Copy log button in the footer next to Send log; update checks
+log start/result, dedupe overlapping checks, refuse
+draft/prerelease releases, match the exact
+Lumpiacraft-vX.Y.Z.html asset, and name a real GitHub rate
+limit as one. No updater added and no recipe changes. Live
+page and release file updated in place, still v1.2.0.
+
 v1.2.0 patch (2026-12-21): new app icon (favicon, apple-touch-icon, and README); no other changes.
 
 v1.2.0 patch (2026-12-21): icon corners fixed — the favicon and
