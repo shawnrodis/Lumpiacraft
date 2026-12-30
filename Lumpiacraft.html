@@ -307,6 +307,11 @@
         // (URLs, paths, emails and secret-looking values dropped)
         // and the ring is capped, oldest lines first out.
         const DIAG_KEY = 'lumpiacraft_diag_log';
+        const DIAG_SESSION_START = Date.now();
+        let diagUpdateState = 'not checked yet';
+        // Approx device-vs-server clock offset in ms once measured
+        // (see diagCheckClock); null = unknown, never guessed.
+        let diagClockSkewMs = null;
         const diagBuffer = (() => {
             try {
                 const saved = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
@@ -344,14 +349,134 @@
                 diagPersist();
             } catch (e) { /* logging must never break the page */ }
         }
+        // One-line health summary, always the first line of a
+        // copied/shared log. Web app: there is no installed build
+        // to update and no disk to check, so update/disk are
+        // n/a-web (the last update-check result is still named).
+        function diagHealthLine() {
+            const upSec = Math.max(0,
+                Math.round((Date.now() - DIAG_SESSION_START) / 1000));
+            const uptime = upSec < 60 ? upSec + 's'
+                : upSec < 3600 ? Math.floor(upSec / 60) + 'm' +
+                    String(upSec % 60).padStart(2, '0') + 's'
+                : Math.floor(upSec / 3600) + 'h' +
+                    String(Math.floor(upSec % 3600 / 60)).padStart(2, '0') + 'm';
+            const cutoff = Date.now() - 3600000;
+            let errors = 0;
+            for (const line of diagBuffer) {
+                if (line.indexOf(' [error] ') === -1) continue;
+                const t = Date.parse(line.slice(0, 24));
+                if (!isNaN(t) && t >= cutoff) errors++;
+            }
+            const clock = diagClockSkewMs == null ? 'unknown'
+                : '~' + (diagClockSkewMs >= 0 ? '+' : '-') +
+                    Math.round(Math.abs(diagClockSkewMs) / 1000) + 's';
+            return diagSanitize('health: Lumpiacraft v' + APP_VERSION +
+                ', ' + diagPlatform() + ', uptime ' + uptime +
+                ', update=n/a-web (last check: ' + diagUpdateState + ')' +
+                ', clockSkew=' + clock + ', disk=n/a-web' +
+                ', errorsLastHour=' + errors);
+        }
+        // Pre-update clock check, warn only: compare this device's
+        // clock with the server Date header. The GitHub API does
+        // not expose Date to cross-origin reads, so this HEADs the
+        // page itself (same origin on the live page); opened from
+        // a downloaded file there is no readable server clock and
+        // the skew stays unknown rather than being faked. Never
+        // blocks the update check: 3s cap, failures are silent.
+        let diagClockCheckRunning = false;
+        async function diagCheckClock() {
+            if (diagClockCheckRunning) return;
+            if (!/^https?:$/.test(location.protocol)) return;
+            diagClockCheckRunning = true;
+            const ctrl = ('AbortController' in window)
+                ? new AbortController() : null;
+            const timer = ctrl
+                ? setTimeout(() => ctrl.abort(), 3000) : null;
+            try {
+                const t0 = Date.now();
+                const resp = await fetch(location.href, {
+                    method: 'HEAD', cache: 'no-store',
+                    signal: ctrl ? ctrl.signal : undefined });
+                const t1 = Date.now();
+                const serverMs = Date.parse(
+                    resp.headers.get('date') || '');
+                if (!isNaN(serverMs)) {
+                    // Date has 1s resolution and the reply took
+                    // some transit time, hence approximate.
+                    diagClockSkewMs =
+                        Math.round((t0 + t1) / 2 - serverMs);
+                    if (Math.abs(diagClockSkewMs) > 120000) {
+                        diagLog('warn', 'clock skew: this device clock ' +
+                            'is about ' +
+                            Math.round(Math.abs(diagClockSkewMs) / 60000) +
+                            ' min ' + (diagClockSkewMs > 0
+                                ? 'ahead of' : 'behind') +
+                            ' the server (warn only, update check ' +
+                            'continues)');
+                    }
+                }
+            } catch (e) { /* clock stays unknown, not an error */ }
+            if (timer) clearTimeout(timer);
+            diagClockCheckRunning = false;
+        }
+        // UI stall watchdog: a visible-page frame gap (or long
+        // task, where supported) over 2s is logged, deduped to at
+        // most one line a minute. Hidden tabs pause rAF, so the
+        // gap clock resets on visibility changes and background
+        // time never counts as a stall.
+        (function diagStallWatchdog() {
+            let lastFrame = null;
+            let lastLogged = 0;
+            let suppressed = 0;
+            function report(gapMs, source) {
+                const now = Date.now();
+                if (now - lastLogged < 60000) { suppressed++; return; }
+                const extra = suppressed
+                    ? ' (+' + suppressed + ' more in the last minute, deduped)'
+                    : '';
+                suppressed = 0;
+                lastLogged = now;
+                diagLog('warn', 'ui stall: ' + source + ' ' +
+                    (gapMs / 1000).toFixed(1) + 's' + extra);
+            }
+            function frame(t) {
+                if (lastFrame != null && t - lastFrame > 2000 &&
+                        document.visibilityState === 'visible') {
+                    report(t - lastFrame, 'frame gap');
+                }
+                lastFrame = t;
+                requestAnimationFrame(frame);
+            }
+            document.addEventListener('visibilitychange', () => {
+                lastFrame = null;
+            });
+            if (window.requestAnimationFrame) {
+                requestAnimationFrame(frame);
+            }
+            try {
+                if (window.PerformanceObserver) {
+                    const po = new PerformanceObserver(list => {
+                        for (const e of list.getEntries()) {
+                            if (e.duration > 2000) {
+                                report(e.duration, 'long task');
+                            }
+                        }
+                    });
+                    po.observe({ entryTypes: ['longtask'] });
+                }
+            } catch (e) { /* longtask unsupported: rAF gap remains */ }
+        })();
         // Prefilled GitHub "new issue" URL. No token and nothing is
         // submitted by the page: the browser opens the issue form
         // and the user reviews/edits/submits it (issues are public,
         // so that form is the review step). Oldest lines drop until
         // the encoded URL fits a conservative cap.
         function diagSendUrl() {
-            let lines = diagBuffer.map(diagSanitize).filter(Boolean);
-            if (!lines.length) lines = ['(log is empty)'];
+            // Health summary first; trimming below never drops it.
+            let lines = [diagHealthLine()].concat(
+                diagBuffer.map(diagSanitize).filter(Boolean));
+            if (lines.length === 1) lines.push('(log is empty)');
             const build = ls => {
                 const log = ls.join('\n').replace(/```/g, '` ` `');
                 const body = 'Describe the problem here:\n\n\n---\n' +
@@ -363,8 +488,10 @@
                     '&body=' + encodeURIComponent(body);
             };
             let url = build(lines);
-            while (url.length > 7000 && lines.length > 1) {
-                lines = lines.slice(Math.max(1, Math.floor(lines.length / 10)));
+            while (url.length > 7000 && lines.length > 2) {
+                const drop = Math.max(1,
+                    Math.floor((lines.length - 1) / 10));
+                lines = [lines[0]].concat(lines.slice(1 + drop));
                 url = build(lines);
             }
             return url;
@@ -435,7 +562,8 @@
         });
         document.getElementById('copyLogBtn').addEventListener('click', async (e) => {
             const btn = e.currentTarget;
-            const text = 'Lumpiacraft v' + APP_VERSION + ' diagnostics log (copied ' +
+            const text = diagHealthLine() + '\n' +
+                'Lumpiacraft v' + APP_VERSION + ' diagnostics log (copied ' +
                 new Date().toISOString() + ')\n' + diagBuffer.join('\n');
             try {
                 await navigator.clipboard.writeText(text);
@@ -890,6 +1018,13 @@
                 throw new Error('GitHub rate limit (HTTP ' + resp.status + ')');
             }
             if (!resp.ok) throw new Error('GitHub API ' + resp.status);
+            // Fallback clock source if GitHub ever exposes Date to
+            // cross-origin reads (it currently does not, so this
+            // is normally null and diagCheckClock is the source).
+            const apiDate = Date.parse(resp.headers.get('date') || '');
+            if (!isNaN(apiDate) && diagClockSkewMs == null) {
+                diagClockSkewMs = Date.now() - apiDate;
+            }
             const data = await resp.json();
             if (data.draft || data.prerelease) {
                 throw new Error('latest release is a draft/prerelease, skipped');
@@ -918,11 +1053,15 @@
                 return;
             }
             updateCheckRunning = true;
+            diagUpdateState = 'checking';
             diagLog('info', 'update check started: trigger=' +
                 (manual ? 'manual' : 'opening') + ', running v' + APP_VERSION);
             if (manual) btnText.textContent = 'Checking…';
+            await diagCheckClock();
             try {
                 const latest = await fetchLatestRelease();
+                diagUpdateState = isNewerVersion(latest.version, APP_VERSION)
+                    ? 'update available v' + latest.version : 'up to date';
                 diagLog('info', 'update check result: latest v' + latest.version +
                     (isNewerVersion(latest.version, APP_VERSION)
                         ? ', update available' : ', up to date'));
@@ -936,6 +1075,7 @@
                     btnText.textContent = "You're up to date";
                 }
             } catch (e) {
+                diagUpdateState = 'check failed';
                 diagLog('error', 'update check failed [' + ((e && e.name) || 'Error') + ']: ' + ((e && e.message) || e));
                 if (manual) btnText.textContent = 'Check failed';
             }
@@ -952,12 +1092,16 @@
                 btnText.textContent = 'Checking…';
                 try {
                     diagLog('info', 'reinstall started: trigger=manual');
+                    await diagCheckClock();
                     const latest = await fetchLatestRelease();
                     if (isNewerVersion(APP_VERSION, latest.version)) {
+                        diagUpdateState = 'reinstall skipped, latest older';
                         diagLog('info', 'reinstall skipped: latest v' +
                             latest.version + ' is older than v' + APP_VERSION);
                         btnText.textContent = 'Latest is older — skipped';
                     } else {
+                        diagUpdateState =
+                            'reinstall download started v' + latest.version;
                         btnText.textContent = 'Downloading…';
                         const a = document.createElement('a');
                         a.href = latest.downloadUrl;
@@ -967,6 +1111,10 @@
                         btnText.textContent = 'Downloaded';
                     }
                 } catch (e) {
+                    diagUpdateState = 'reinstall failed';
+                    diagLog('error', 'reinstall failed [' +
+                        ((e && e.name) || 'Error') + ']: ' +
+                        ((e && e.message) || e));
                     btnText.textContent = 'Failed';
                 }
                 setTimeout(() => { btnText.textContent = 'Reinstall / patch'; }, 2500);

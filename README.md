@@ -26,6 +26,16 @@ Live: https://shawnrodis.github.io/Lumpiacraft/
 
 v1.2.0: update check on opening, Check for updates + Reinstall / patch buttons.
 
+v1.2.0 patch (2026-12-30): copied/shared diagnostics log now
+starts with a one-line health summary (version, platform,
+session uptime, update/disk n/a-web with last update-check
+result, clock skew, recent error count); update/reinstall
+checks warn in the log if the device clock is over 2 minutes
+off the server (live page only — unknown from a downloaded
+file); UI stalls over 2s are logged, deduped. No recipe
+changes. Live page and release file updated in place, still
+v1.2.0.
+
 v1.2.0 patch (2026-12-28): diagnostics log is now a
 localStorage ring (newest 200 lines survive reloads) with a
 Copy log button in the footer next to Send log; update checks
