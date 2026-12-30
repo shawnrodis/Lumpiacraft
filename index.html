@@ -556,6 +556,23 @@
             ', gpu=' + diagGpu() +
             ', network=' + (navigator.onLine ? 'online' : 'offline') +
             ', language=' + (navigator.language || 'unknown'));
+        // The page leans on three CDN scripts; a downloaded copy
+        // opened offline (or a blocked CDN) loses styling, icons
+        // or screenshots with no other trace in the log. Warn
+        // only when one is actually missing — no line normally.
+        const diagMissingDeps = [];
+        if (typeof tailwind === 'undefined') diagMissingDeps.push('tailwind');
+        if (typeof lucide === 'undefined') diagMissingDeps.push('lucide');
+        if (typeof html2canvas !== 'function') diagMissingDeps.push('html2canvas');
+        if (diagMissingDeps.length) {
+            diagLog('warn', 'missing CDN dependencies: ' +
+                diagMissingDeps.join(', ') +
+                ' (page may be unstyled / icons or screenshot unavailable)');
+        }
+        // Connectivity transitions explain a later update-check
+        // failure; one line per change, never polled.
+        window.addEventListener('online', () => diagLog('info', 'network: online'));
+        window.addEventListener('offline', () => diagLog('info', 'network: offline'));
         document.getElementById('sendLogBtn').addEventListener('click', () => {
             diagLog('info', 'send log: opening GitHub issue form');
             window.open(diagSendUrl(), '_blank', 'noopener');
@@ -967,9 +984,12 @@
             const wasDark = document.documentElement.classList.contains('dark');
             screenshotBtn.disabled = true;
             screenshotBtnText.textContent = 'Capturing…';
+            const shotStartedAt = Date.now();
+            let shotBytes = 0;
             try {
                 for (const dark of [false, true]) {
                     const blob = await capturePageJPG(dark);
+                    shotBytes += blob.size;
                     const a = document.createElement('a');
                     a.download = dark ? 'lumpiacraft-dark.jpg' : 'lumpiacraft-light.jpg';
                     a.href = URL.createObjectURL(blob);
@@ -980,6 +1000,9 @@
                     // Small gap so the browser accepts both downloads.
                     await new Promise(r => setTimeout(r, 400));
                 }
+                diagLog('info', 'screenshot ok: 2 image(s), ' +
+                    Math.round(shotBytes / 1024) + ' KB in ' +
+                    (Date.now() - shotStartedAt) + 'ms');
                 screenshotBtnText.textContent = 'Saved!';
             } catch (e) {
                 diagLog('error', 'screenshot failed [' + ((e && e.name) || 'Error') + ']: ' + ((e && e.message) || e));
